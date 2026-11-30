@@ -227,6 +227,17 @@ def test_url_install_of_an_archived_handoff_repo_is_repinned_to_its_catalog_entr
     assert record["source"] == world["repo"].as_uri() and record["catalog"]["repo"] == world["repo"].as_uri()
 
 
+def test_url_install_outside_the_handoff_map_never_resolves_the_live_catalog(world, tmp_path, monkeypatch):
+    """Adoption for an archived handoff repo is a full live-catalog resolution (~2600 YAML parses), so it
+    must be gated on the repo actually being in the map: it used to look up ``""`` for every plain URL
+    install, costing one whole-catalog parse per install on every `plugins list` (6 = 9.7 s measured)."""
+    target = _install_url(tmp_path / "plain", "plain-plugin", {"README.md": "hi\n"})
+    calls = []
+    monkeypatch.setattr(cat, "get_live_catalog_entry", lambda name: calls.append(name) or None)
+    assert cat.read_catalog_sidecar(target) is None
+    assert calls == []
+
+
 def test_ref_install_records_installed_sha_so_update_is_offered(world):
     """`install NAME --ref X` checks out X, not the reviewed pin; provenance must say X so list/TUI flag the
     drift and `update` re-pins instead of answering 'already at catalog pin'."""
