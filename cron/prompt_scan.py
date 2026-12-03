@@ -4,9 +4,10 @@ import logging
 import re
 # Single source of truth shared with the install-time scanner (skills_guard): a narrower
 # cron-local copy once let obfuscated directives slip past this runtime tripwire.
-from tools.threat_patterns import EMOJI_TAG_SEQUENCE_RE as _EMOJI_TAG_SEQUENCE_RE
-from tools.threat_patterns import FORGET_RULES_RAW_RE, mask_negated_forget
-from tools.threat_patterns import INVISIBLE_CHARS as _CRON_INVISIBLE_CHARS
+from approval.threat_patterns import EMOJI_TAG_SEQUENCE_RE as _EMOJI_TAG_SEQUENCE_RE
+from approval.threat_patterns import FORGET_RULES_RAW_RE, mask_negated_forget
+from approval.threat_patterns import INVISIBLE_CHARS as _CRON_INVISIBLE_CHARS
+
 # Logger parity with the origin module (these functions used to log there).
 logger = logging.getLogger("tools.cronjob_tools")
 # Strict patterns — user prompt only. A directive-shaped cron prompt has no business
