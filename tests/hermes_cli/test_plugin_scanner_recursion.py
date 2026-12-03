@@ -145,6 +145,8 @@ class TestForeignHarnessManifestDirs:
             ".cursor-plugin",
             ".devin-plugin",
             ".kimi-plugin",
+            ".antigravity-plugin",
+            ".muse-plugin",
         ):
             harness_dir = sp / harness
             harness_dir.mkdir(parents=True)

@@ -20,9 +20,15 @@ def test_scoped_members_respect_disabled_and_keep_other_profiles(tmp_path, monke
         (member / "pyproject.toml").write_text('[project]\nname="test"\nversion="1"\ndependencies=["fixturedep>=1"]\n')
     (home / "config.yaml").write_text('plugins:\n  enabled: [group/plugin]\n  disabled: []\n')
     (other_home / "config.yaml").write_text('plugins:\n  enabled: [same]\n')
-    assert set(enabled_member_dirs()) == {current, other}
+    # Pass the marker environment explicitly: resolving it by itself probes the live PM
+    # interpreter, which on a host whose checkout sits inside the real hermes home reads
+    # that home (this test is about scoping, not about env resolution).
+    target_env = {"implementation_name": "cpython", "implementation_version": "3.11.0",
+                  "os_name": "posix", "platform_machine": "arm64",
+                  "python_full_version": "3.11.0", "sys_platform": "linux"}
+    assert set(enabled_member_dirs(target_env=target_env)) == {current, other}
     (home / "config.yaml").write_text('plugins:\n  enabled: [group/plugin]\n  disabled: [group/plugin]\n')
-    assert enabled_member_dirs() == [other]
+    assert enabled_member_dirs(target_env=target_env) == [other]
 
 
 def test_manifest_only_member_is_named_after_its_plugin_dir_and_stays_unique(tmp_path):

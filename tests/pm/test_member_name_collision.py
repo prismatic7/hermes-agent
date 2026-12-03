@@ -15,6 +15,11 @@ from pm.plugin_eviction import _colliding_members
 from pm.workspace import _is_member_candidate
 
 
+_TARGET_ENV = {"implementation_name": "cpython", "implementation_version": "3.11.0",
+               "os_name": "posix", "platform_machine": "arm64",
+               "python_full_version": "3.11.0", "sys_platform": "linux"}
+
+
 def _buildable(plugin: Path, name: str, *, uv_package: bool = False) -> Path:
     plugin.mkdir(parents=True, exist_ok=True)
     text = (
@@ -93,7 +98,8 @@ def test_admission_refuses_a_selection_two_homes_cannot_build(tmp_path, monkeypa
     (other_home / "config.yaml").write_text("plugins:\n  enabled: [shared]\n")
 
     with pytest.raises(InstallError) as excinfo:
-        candidate_members(proposed_home=home, enabled=["shared"], disabled=[])
+        candidate_members(proposed_home=home, enabled=["shared"], disabled=[],
+                         target_env=_TARGET_ENV)
     message = str(excinfo.value)
     assert "hermes-shared" in message
     assert "shares the build-metadata name" in message
@@ -123,7 +129,8 @@ def test_virtual_members_cannot_collide_because_they_are_renamed(tmp_path):
     a = _virtual(tmp_path / "enodios" / "plugins" / "shared", "same-name")
     b = _virtual(tmp_path / "trade-bot" / "plugins" / "shared", "same-name")
 
-    assert _is_member_candidate(a) and _is_member_candidate(b)
+    assert (_is_member_candidate(a, target_env=_TARGET_ENV)
+            and _is_member_candidate(b, target_env=_TARGET_ENV))
     assert _colliding_members(_entries(a, b)) == {}
 
 
@@ -134,7 +141,7 @@ def test_a_pyproject_that_is_not_a_member_is_ignored(tmp_path):
     (bare / "plugin.yaml").write_text("name: manifest-only\n", encoding="utf-8")
     other = _buildable(tmp_path / "trade-bot" / "plugins" / "manifest-only", "hermes-manifest-only")
 
-    assert not _is_member_candidate(bare)
+    assert not _is_member_candidate(bare, target_env=_TARGET_ENV)
     assert _colliding_members(_entries(bare, other)) == {}
 
 
@@ -317,7 +324,7 @@ def test_enabled_member_dirs_drops_a_colliding_pair_for_every_caller(tmp_path, m
     monkeypatch.setattr(pm.environments, "dependency_home_root", lambda: default_home)
     monkeypatch.setattr(pstate, "_profiles_root", lambda: tmp_path / "profiles")
 
-    members = enabled_member_dirs()
+    members = enabled_member_dirs(target_env=_TARGET_ENV)
 
     assert members == [innocent], "the colliding pair sits out; the innocent member stays"
     assert all(path.resolve() not in _colliding_members([(path.parent, path.name, path)

@@ -31,6 +31,10 @@ from typing import Any, Iterator, Optional
 # parsing it on every discovery pass only spams warnings (#101962).
 _FOREIGN_HARNESS_MANIFEST_DIRS = frozenset({
     ".claude-plugin", ".codex-plugin", ".cursor-plugin", ".devin-plugin", ".kimi-plugin",
+    # A multi-harness plugin repo (superpowers) ships these alongside ``.hermes-plugin``: discovering
+    # them as plugins named after the parent makes ``pm install`` refuse the whole fleet with
+    # "plugin.json declares an unsupported or missing Agent Plugins schema".
+    ".antigravity-plugin", ".muse-plugin",
 })
 # An installer's staging copy beside the plugins it replaces (``plugins_cmd_install``): read as a category, it
 # would answer to the plugin's own name mid-install.
