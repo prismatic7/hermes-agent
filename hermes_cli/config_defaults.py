@@ -1818,9 +1818,10 @@ DEFAULT_CONFIG = {
         # A job failing with the SAME error alerts once, then stays silent for this many hours
         # before one reminder ping (the run is still recorded; `hermes cron incidents` shows it).
         # A green run or a different error alerts again immediately; `hermes cron incidents ack`
-        # silences a signature for good. 0 = re-alert on every failing run. Keep in sync with
-        # cron.scheduler.DEFAULT_FAILURE_REPEAT_ALERT_HOURS.
-        "failure_repeat_alert_hours": 6,
+        # silences a signature for good. 0 = re-alert on every failing run; negative = never
+        # remind (one alert per signature, state-change-only) — this fleet's standing policy.
+        # Keep in sync with cron.scheduler.DEFAULT_FAILURE_REPEAT_ALERT_HOURS.
+        "failure_repeat_alert_hours": -1,
         # Daily wake budget (Lotti ADR 0112, adapted). False = OFF: no counter is read,
         # nothing is written, and scheduling is byte-identical (the default). True = cron
         # enforces a per-day ceiling on fires at the single choke point

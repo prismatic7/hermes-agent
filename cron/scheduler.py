@@ -326,12 +326,19 @@ def _summarize_cron_failure_for_delivery(job: dict, error: str | None) -> str:
     return message
 
 
-DEFAULT_FAILURE_REPEAT_ALERT_HOURS = 6.0
+# State-change-only is this fleet's standing notification policy (noema
+# 20261015-fleet-notification-policy-switched-to-state-change-only): a failing
+# signature alerts ONCE and never reminds while it keeps failing. The upstream
+# default is 6h, which re-notified every night about a defect that had not
+# changed (measured: one cron job, 9 incidents in 10 nights). A profile can opt
+# back in with a positive `cron.failure_repeat_alert_hours`.
+DEFAULT_FAILURE_REPEAT_ALERT_HOURS = -1.0
 
 
 def _failure_repeat_alert_hours() -> float:
     """``cron.failure_repeat_alert_hours``: how long an ``alerted`` incident stays silent before one
-    reminder ping. ``0`` (or negative) re-alerts on every failing run (the pre-gate behaviour)."""
+    reminder ping. ``0`` re-alerts on every failing run (the pre-gate behaviour); a negative value
+    never reminds — one alert per signature until it recovers or is acked (state-change-only policy)."""
     from cron.jobs import _cron_config_number
 
     return _cron_config_number("failure_repeat_alert_hours", DEFAULT_FAILURE_REPEAT_ALERT_HOURS, float)
@@ -339,9 +346,12 @@ def _failure_repeat_alert_hours() -> float:
 
 def _repeat_alert_withheld(incident: dict) -> bool:
     """An ``alerted`` incident withholds the per-run ping until the reminder cooldown has elapsed
-    since its last ping. A missing/unparseable ``alerted_at`` (ledger written before the column
+    since its last ping; a negative ``failure_repeat_alert_hours`` withholds it for as long as the
+    signature keeps failing. A missing/unparseable ``alerted_at`` (ledger written before the column
     existed) delivers rather than swallowing an alert."""
     hours = _failure_repeat_alert_hours()
+    if hours < 0:
+        return True
     if hours <= 0:
         return False
     alerted_at = incident.get("alerted_at")

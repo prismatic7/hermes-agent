@@ -610,8 +610,9 @@ it. Any run that reaches the model clears the hold. One-shot jobs are not held.
 
 A recurring job that keeps failing with the *same* error alerts you **once**,
 not on every run. Each failure is recorded as a durable **incident**, keyed by
-the job plus a normalized signature of the error text (case, whitespace and
-measured durations such as `idle for 603s` are ignored), in the same per-profile
+the job plus a normalized signature of the error text (case, whitespace,
+measured durations such as `idle for 603s`, and volatile locators — hex ids,
+timestamps, dates — are ignored), in the same per-profile
 ledger database as the execution history; the first failure of a signature is
 always delivered, and repeats are then withheld while the incident is `alerted`
 (the run is still recorded — `hermes cron runs` and the failure streak see it,
@@ -620,8 +621,14 @@ only the ping is held back).
 ```yaml
 cron:
   failure_repeat_alert_hours: 6   # still broken after this long → one reminder ping,
-                                  # then silent again; 0 = alert on every failing run
+                                  # then silent again; 0 = alert on every failing run;
+                                  # negative = never remind (one alert per signature)
 ```
+
+A signature ignores the tokens that churn between runs of one defect — measured
+durations (`idle for 603s`), and hex ids, timestamps and dates (a nightly merge
+conflict quoting a fresh commit sha is one incident, not one per night). The
+delivered text keeps the detail; only the dedup key is normalized.
 
 Anything that changes the picture alerts immediately: a *different* error mints
 its own incident and pings at once, and a successful run re-arms the signature

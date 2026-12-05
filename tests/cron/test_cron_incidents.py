@@ -430,3 +430,53 @@ def test_alerted_gate_honours_cooldown_opt_out_and_legacy_rows(monkeypatch, tmp_
     assert inc.ack_incident(inc_id) is True
     monkeypatch.setattr(sched, "_failure_repeat_alert_hours", lambda: 0)
     assert sched._upsert_incident_for_failure(job, "repeat boom") == (True, inc_id)
+
+
+def test_negative_repeat_hours_never_reminds_while_broken(monkeypatch, tmp_path):
+    """``failure_repeat_alert_hours: -1`` = state-change-only: one alert per signature, silent for
+    as long as it keeps failing, alert again only after a green run re-arms it."""
+    inc = _point_db(monkeypatch, tmp_path)
+    monkeypatch.setattr(sched, "_failure_repeat_alert_hours", lambda: -1)
+    job = _job()
+    withheld, inc_id = sched._upsert_incident_for_failure(job, "quota exhausted")
+    assert withheld is False and inc_id is not None
+    sched._mark_incident_alerted(inc_id)
+
+    # Same signature a day later: still silent (the old 6h cooldown would have re-pinged).
+    with inc._transaction() as conn:
+        conn.execute(
+            "UPDATE cron_incidents SET alerted_at=? WHERE id=?",
+            ((_hermes_now() - timedelta(days=1)).isoformat(), inc_id),
+        )
+    assert sched._upsert_incident_for_failure(job, "quota exhausted") == (True, inc_id)
+
+    # Recovery re-arms it: the next failure of the same signature alerts once more.
+    sched._resolve_incidents_for_recovered_job(job)
+    assert inc.get_incident(inc_id)["state"] == "resolved"
+    assert sched._upsert_incident_for_failure(job, "quota exhausted") == (False, inc_id)
+
+
+def test_volatile_locators_do_not_mint_new_incidents(monkeypatch, tmp_path):
+    """A nightly defect quoting a fresh commit sha / timestamp / date is ONE incident, not one per
+    run. The stored error text keeps the detail."""
+    inc = _point_db(monkeypatch, tmp_path)
+
+    first, new1 = inc.upsert_incident(
+        "job-1",
+        "Script exited with code 1\nstdout:\nfork-sync FAILED: merge conflict with upstream "
+        "9df38770d7a on: gateway/session_events.py  (2026-12-05T01:01:03Z)",
+    )
+    second, new2 = inc.upsert_incident(
+        "job-1",
+        "Script exited with code 1\nstdout:\nfork-sync FAILED: merge conflict with upstream "
+        "c1abf8480b5 on: gateway/session_events.py  (2026-12-06T01:01:09Z)",
+    )
+    assert first == second and new1 is True and new2 is False
+    assert inc.count_incidents() == 1
+    # Detail survives in the recorded row; only the signature is normalized.
+    assert "c1abf8480b5" in inc.get_incident(second)["error"]
+
+    # A genuinely different error still mints its own incident.
+    third, new3 = inc.upsert_incident("job-1", "Script exited with code 2\nstdout:\nfork-sync FAILED: push rejected")
+    assert third != first and new3 is True
+    assert inc.count_incidents() == 2

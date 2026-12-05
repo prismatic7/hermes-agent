@@ -46,6 +46,15 @@ _MAX_SIGNATURE_ERROR_CHARS = 200
 _DURATION_RE = re.compile(
     r"\b\d+(?:\.\d+)?\s*(?:ms|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)\b"
 )
+# A commit sha, a timestamp or a date names WHERE the failure happened, not WHAT it is, and every
+# run of one defect produces a fresh one. Left in the signature, one nightly defect minted a new
+# incident each night and paged the operator daily for the same thing (measured: 9 incidents in 10
+# days for one recurring merge conflict). Masked before signing; the stored/delivered error text
+# keeps the detail.
+_VOLATILE_RE = re.compile(
+    r"\b\d{4}-\d{2}-\d{2}(?:[t ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?z?)?\b"  # ISO date / timestamp
+    r"|\b[0-9a-f]{7,40}\b"                                              # commit sha / hex id
+)
 
 _lock = threading.RLock()
 
@@ -129,9 +138,10 @@ def _redact_error(error: str) -> str:
 
 
 def _error_signature(job_id: str, error: str) -> str:
-    """Dedup key: stable for same job + same normalized error prefix."""
-    normalized = _DURATION_RE.sub("#s", _normalize_error(error))[:_MAX_SIGNATURE_ERROR_CHARS]
-    return hashlib.sha256(job_id.encode() + normalized.encode()).hexdigest()[:12]
+    """Dedup key: stable for same job + same normalized error prefix, with the measured durations
+    and the volatile locators (commit shas, timestamps, dates) masked out."""
+    normalized = _VOLATILE_RE.sub("#v", _DURATION_RE.sub("#s", _normalize_error(error)))
+    return hashlib.sha256(job_id.encode() + normalized[:_MAX_SIGNATURE_ERROR_CHARS].encode()).hexdigest()[:12]
 
 
 def _incident_id(job_id: str, error_sig: str) -> str:
