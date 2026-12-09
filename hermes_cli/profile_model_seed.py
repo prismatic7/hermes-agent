@@ -154,7 +154,7 @@ def prepare_inherited_endpoint_seed(source_cfg: dict) -> tuple[dict, frozenset[s
 def _merge_endpoint_seed(dst_cfg: dict, seed: dict, claimed: frozenset[str]) -> dict:
     seed_providers = seed.get("providers") or {}
     seed_custom = seed.get("custom_providers") or []
-    merged = dict(dst_cfg)
+    merged = dst_cfg.copy()  # EmptyConfigRead.copy keeps the blank-read guard (#166276)
     # Carry the operator-written ``database`` block through the merge too (fork intent,
     # eab5789f10d): journal mode resolves from the profile OWN config and never consults
     # the root home, so a fresh profile must inherit a root-level ``journal_mode: delete``.
