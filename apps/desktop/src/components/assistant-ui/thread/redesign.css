@@ -45,6 +45,21 @@
   scrollbar-gutter: stable both-edges;
 }
 
+/* Chat-switch paint mask (HADESK-620). The restore loop writes the switch's
+   target scrollTop in a layout effect, but rows commit a frame or two before
+   the transcript's height settles (deferred markdown, budget backfill). The
+   rows can be painted at their pre-snap offset in that gap, which reads as a
+   visible top-to-bottom jump. Hide only the scrolling viewport for the settle
+   window; the spinner is a sibling and stays visible. holdSessionSwitching
+   releases the marker when the settle loop finds a stable height, and each
+   holder's own safety timer reveals the transcript even if that release is
+   lost, so the mask can never strand content hidden. */
+:root[data-shell='portal'] [data-chat-surface][data-session-switching] [data-slot='aui_thread-viewport']:not(
+    [data-hud-shell] *
+  ) {
+  visibility: hidden;
+}
+
 :root[data-shell='portal']:not(.dark) :is([data-slot='aui_thread-content'], [data-room-transcript]) {
   --portal-conversation-fill: var(--portal-raw-ink-2);
   --portal-conversation-dash: var(--portal-raw-ink-5);
@@ -336,7 +351,15 @@
 }
 
 :root[data-shell='portal'] [data-portal-group-header] .portal-group-header-stop {
+  width: auto;
+  gap: 0.25rem;
+  padding: 0 0.5rem;
   color: var(--portal-text-brand);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-type-meta-size);
+  font-weight: var(--portal-weight-medium);
+  line-height: 1;
+  white-space: nowrap;
 }
 
 :root[data-shell='portal'] [data-portal-group-header] .portal-group-header-stop > svg {
