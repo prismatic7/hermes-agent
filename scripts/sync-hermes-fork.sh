@@ -274,9 +274,19 @@ reconcile_install() {
 # and exit. A non-zero reconcile fails the run, because a venv that does not
 # match its checkout is exactly the state this guards against.
 finish() {
+  # finish <summary line> [exit code]
+  #
+  # The optional exit code is how a SKIP becomes a FAILED run. A follower that
+  # declines to touch the checkout used to exit 0, so cron recorded "ok" every
+  # night while the host sat thousands of commits behind — work drifted 9641
+  # commits over 18 days that way, with a green job the whole time. A skip means
+  # the sync did not do its job, so it must not report success.
   local rc=0
   reconcile_install || rc=$?
   emit "$1$RECONCILE_NOTE"
+  if [ "${2:-0}" -ne 0 ]; then
+    rc="$2"
+  fi
   exit "$rc"
 }
 
@@ -448,14 +458,14 @@ if [ "$ROLE" = "follower" ]; then
     echo "  SKIP: live checkout is dirty — not touching it."
     echo "  Manual: cd $HERMES_DIR && git stash && git fetch fork customizations && git merge --ff-only fork/customizations && git stash pop"
     echo "=== done (skipped) ==="
-    finish "fork-sync[$HOST_LABEL/$ROLE] SKIPPED: live checkout dirty (fork tip $(git -C "$HERMES_DIR" rev-parse --short "$TARGET_SHA"))"
+    finish "fork-sync[$HOST_LABEL/$ROLE] SKIPPED: live checkout dirty (fork tip $(git -C "$HERMES_DIR" rev-parse --short "$TARGET_SHA"))" 3
   fi
 
   if [ "$LIVE_BRANCH" != "customizations" ]; then
     echo "  SKIP: live checkout is on '$LIVE_BRANCH', not 'customizations' — not switching branches from cron."
     echo "  Manual: cd $HERMES_DIR && git fetch fork customizations && git checkout customizations && git merge --ff-only fork/customizations"
     echo "=== done (skipped) ==="
-    finish "fork-sync[$HOST_LABEL/$ROLE] SKIPPED: on branch '$LIVE_BRANCH' (fork tip $(git -C "$HERMES_DIR" rev-parse --short "$TARGET_SHA"))"
+    finish "fork-sync[$HOST_LABEL/$ROLE] SKIPPED: on branch '$LIVE_BRANCH' (fork tip $(git -C "$HERMES_DIR" rev-parse --short "$TARGET_SHA"))" 3
   fi
 
   # The leader normally MERGES upstream into customizations, so fork history is
@@ -487,7 +497,7 @@ if [ "$ROLE" = "follower" ]; then
     echo "  Manual: cd $HERMES_DIR && git push fork HEAD:customizations"
     echo "          (then let the next sync fast-forward, or: git reset --hard fork/customizations)"
     echo "=== done (skipped: would have discarded $LIVE_AHEAD local commit(s)) ==="
-    finish "fork-sync[$HOST_LABEL/$ROLE] SKIPPED: live checkout has $LIVE_AHEAD local commit(s) not on the fork — push them, not reset"
+    finish "fork-sync[$HOST_LABEL/$ROLE] SKIPPED: live checkout has $LIVE_AHEAD local commit(s) not on the fork — push them, not reset" 3
   fi
 fi
 
