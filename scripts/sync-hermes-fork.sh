@@ -755,14 +755,29 @@ if git -C "$SCRATCH_CLONE" merge-base --is-ancestor origin/main customizations 2
    && [ "$FORK_CUSTOM_SHA" = "$NEW_CUSTOM_SHA" ]; then
   NO_PUSH=true
   echo ""
-  echo "Already up to date (no upstream changes, carried set unchanged) — push skipped."
+  echo "Already up to date (no upstream changes, carried set unchanged) — customizations push skipped."
 fi
 
 # ── 5. Update fork main + push customizations ──
 echo ""
 echo "Syncing fork ..."
 if $NO_PUSH; then
-  echo "  skipped — nothing new to push."
+  # The customizations push is skipped, but the fork/main MIRROR is a separate
+  # question: it wants to equal origin/main, which this run may well have moved
+  # even when the merge produced nothing new to push. Gating the mirror on
+  # NO_PUSH left fork/main parked on a previous upstream tip for ever after a
+  # hand-pushed resolution (the documented conflict flow pushes customizations by
+  # hand, so the next run always has "nothing new to push"): measured
+  # 2026-12-15 — fork/main sat on 0b5cb5d963 while upstream was f0561fc030.
+  FORK_MAIN_SHA="$(git -C "$SCRATCH_CLONE" rev-parse --verify --quiet refs/remotes/fork/main 2>/dev/null || true)"
+  if [ "$FORK_MAIN_SHA" = "$UPSTREAM_SHA" ]; then
+    echo "  skipped — nothing new to push."
+  elif $DRY_RUN; then
+    echo "  [DRY RUN] would mirror main -> fork/main (${UPSTREAM_SHA:0:10})"
+  else
+    push_fork "origin/main:main" "fork/main" mirror
+    echo "  fork/main <- origin/main ($(git -C "$SCRATCH_CLONE" rev-parse --short origin/main))"
+  fi
 elif $DRY_RUN; then
   echo "  [DRY RUN] would push:"
   echo "    - main            -> fork/main            (force-with-lease mirror of upstream)"
