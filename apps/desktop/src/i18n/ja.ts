@@ -693,6 +693,8 @@ export const jaOverrides = {
       },
       backdropTitle: 'チャット背景',
       backdropDesc: '会話の背後に表示される淡い彫像の画像。',
+      edgeHoverRevealTitle: 'ウィンドウ端のホバーで隠れたサイドバーを表示',
+      edgeHoverRevealDesc: 'ウィンドウの端にポインターを合わせると、非表示のサイドバーやファイルペインがスライド表示されます。オフにすると、切り替えボタンやショートカットを使うまで開きません。',
       userBubbleTitle: 'メッセージの吹き出し',
       userBubbleDesc: '自分のメッセージの透け具合。0 で不透明、100 で枠線だけが残ります。',
       textDirectionTitle: 'テキストの方向',
@@ -1480,6 +1482,9 @@ export const jaOverrides = {
       clearDirFailed: 'デフォルトディレクトリをクリアできませんでした'
     },
     backup: {
+      restoreUnknown:
+        '復元が完了したか確認できませんでした。エージェントは引き続き予約されています。「再確認」では復元を再開せず、状態のみを確認します。',
+      sourceChanged: '転送元のアドレスが変更されたか、確認できませんでした。最初からやり直して、転送前に転送元を確認してください。',
       unavailableHere:
         'このエージェントでは使用できません。設定はマシン上の設定ファイルではなくリモート構成に保存されており、バックアップと転送はそのファイルをコピーするためです。'
     },
@@ -4198,6 +4203,7 @@ export const jaOverrides = {
     newChatsProfile: name => `新しいチャットはプロファイル ${name} を使用します。`,
     setProfileFailed: 'プロファイルの設定に失敗しました',
     sttDisabled: '音声認識は設定で無効になっています。',
+    sttCheckFailed: 'このエージェントで音声認識が有効か確認できませんでした。もう一度お試しください。',
     stopFailed: '停止に失敗しました',
     stopRetry: '再試行',
     regenerateFailed: '再生成に失敗しました',

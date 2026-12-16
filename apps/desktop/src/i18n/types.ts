@@ -924,6 +924,8 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       }
       backdropTitle: string
       backdropDesc: string
+      edgeHoverRevealTitle: string
+      edgeHoverRevealDesc: string
       userBubbleTitle: string
       userBubbleDesc: string
       textDirectionTitle: string
@@ -4643,6 +4645,7 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
     newChatsProfile: (name: string) => string
     setProfileFailed: string
     sttDisabled: string
+    sttCheckFailed: string
     stopFailed: string
     stopRetry: string
     regenerateFailed: string
