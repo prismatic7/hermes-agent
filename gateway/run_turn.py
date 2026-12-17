@@ -96,11 +96,9 @@ _HYGIENE_SETUP_ROLES = ("system", "session_meta")
 def bound_model_input_without_hygiene(history: list[Any], limit: int) -> list[Any]:
     """Fail-closed in-context bound for a turn where hygiene has not landed (#111988).
 
-    Keeps the leading ``system``/``session_meta`` setup rows plus the newest tail, total <= ``limit``.
-    Deterministic (the same transcript always yields the same cut) and payload-only: the stored
-    transcript is never touched, so the agent's durable-prefix slice (``history_offset``) is
-    unaffected. Returns ``history`` unchanged — same object — when nothing needs dropping, so the
-    landed-compression and below-the-limit paths stay byte-identical.
+    Keeps leading setup rows plus the newest tail starting at a ``user`` turn, total <= ``limit``
+    (or setup rows only when no user turn fits). Deterministic and payload-only; returns ``history``
+    unchanged when nothing needs dropping.
     """
     if len(history) <= limit:
         return history
@@ -108,13 +106,11 @@ def bound_model_input_without_hygiene(history: list[Any], limit: int) -> list[An
     while (head_end < len(history) and isinstance(history[head_end], dict)
            and history[head_end].get("role") in _HYGIENE_SETUP_ROLES):
         head_end += 1
-    # Always leave room for the newest row: a setup-only payload would answer nothing.
     head_end = min(head_end, limit - 1)
     tail_start = len(history) - (limit - head_end)
-    # Never start the kept tail on a tool result: its parent assistant(tool_calls) row is dropped
-    # with it, and an orphaned tool result is an invalid sequence for every provider.
+    # Start the kept tail at a user turn: never open on a tool result or assistant(tool_calls) (#121880).
     while (tail_start < len(history) and isinstance(history[tail_start], dict)
-           and history[tail_start].get("role") == "tool"):
+           and history[tail_start].get("role") != "user"):
         tail_start += 1
     return history[:head_end] + history[tail_start:]
 
@@ -1602,11 +1598,10 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
         # See #60671.
         if pending_event is not None:
             next_source = getattr(pending_event, "source", None) or source
-            if self._is_goal_continuation_event(pending_event) and not self._goal_still_active_for_session(session_id):
-                logger.info(
-                    "Discarding stale goal continuation for session %s — goal is no longer active",
-                    session_key or "?",
-                )
+            if self._is_goal_continuation_event(pending_event) and not self._goal_still_active_for_session(
+                session_id, getattr(pending_event, "_goal_round", None),
+            ):
+                logger.info("Discarding stale goal continuation for session %s", session_key or "?")
                 return result
             # Resolve the follow-up's session key BEFORE preparing the inbound text: native image
             # paths are buffered under the key given and consumed under next_session_key.
