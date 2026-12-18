@@ -576,7 +576,7 @@ def prepare_launch(project_root: Path, argv: list[str]) -> Path | None:
 
     import pm
     from hermes_cli._launchers import resolve_store_python
-    from hermes_cli.update_lock import UpdateLock, read_live_update
+    from hermes_cli.update_lock import UpdateLock, pop_reclaim_notice, read_live_update
 
     current = pm.venv_is_current(project_root=root)
     from pm.environments import owning_home_root
@@ -599,6 +599,10 @@ def prepare_launch(project_root: Path, argv: list[str]) -> Path | None:
         lock = UpdateLock(install_root=root, checkout_first=False)
         if not lock.acquire():
             raise RuntimeError("an update is still running; wait for it to exit, then relaunch Hermes")
+        _reclaimed = pop_reclaim_notice()
+        if _reclaimed:
+            # One line: a dead update's claim was reclaimed here, and what was left alone.
+            print(_reclaimed, file=sys.stderr, flush=True)
         try:
             # Under the launching update's own claim (its pid is our ancestor) a process it
             # spawned owes no tail: that obligation is the updater's.

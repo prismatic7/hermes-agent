@@ -1045,3 +1045,142 @@ def test_repeated_windows_process_probes_build_no_new_ctypes_objects(monkeypatch
         assert update_lock._windows_create_filetime(os.getpid()) == created
         assert update_lock._windows_parent_pid(os.getpid()) == parent
     assert built == []
+
+
+# --- reclaiming a dead update over the lock files it left behind -------------------------------
+#
+# 2026-12-18: a `hermes update` died, its marker named a dead owner pid and a dead `delegate:`
+# pid, and the checkout's git dir still held `hermes-commit-graph.lock` and
+# `hermes-pack-tidy.lock` (Hermes's maintenance slot files: written once, never unlinked). Every
+# later `hermes update` and its `--check` refused for 40 minutes with "its owner exited but a
+# process it started still holds the checkout", `--force` included, and it cleared the instant the
+# marker was deleted by hand. Both identities were provably dead: the deadness judgement must be
+# enough on its own, and a lock *file* nobody holds must never stand in for a holder.
+
+
+def _take_reclaim_notice():
+    """Take the recorded reclaim line; ``None`` on a build that records none (a test's clear)."""
+    return getattr(update_lock, "pop_reclaim_notice", lambda: None)()
+
+
+def _checkout_with_stale_locks(tmp_path):
+    """A checkout whose git dir still holds the lock files a killed update left behind."""
+    install = tmp_path / "checkout"
+    (install / ".git" / "refs").mkdir(parents=True)
+    (install / ".git" / "hermes-commit-graph.lock").write_text("17849\n", encoding="utf-8")
+    (install / ".git" / "hermes-pack-tidy.lock").write_bytes(b"")
+    return install
+
+
+@pytest.mark.platforms("posix")  # a lock file this process may not read (root-owned 0600)
+def test_a_dead_marker_is_reclaimed_over_the_stale_git_locks_it_left(tmp_path, marker):
+    """Dead owner + dead delegate + the lock files a killed update strands: reclaimed now, not
+    held until someone deletes the marker by hand."""
+    _take_reclaim_notice()  # a notice an earlier test recorded is not this test's
+    install = _checkout_with_stale_locks(tmp_path)
+    lock_file = checkout_lock_path(install)
+    lock_file.write_text(f"{DEAD_PID}\n{int(time.time())}\nct:1.000\n", encoding="utf-8")
+    lock_file.chmod(0o000)
+    marker.write_text(f"{DEAD_PID}\n{int(time.time())}\nct:1.000\ndelegate:{DEAD_PID - 1} ct:1.000\n",
+                      encoding="utf-8", newline="")
+
+    assert read_live_update(path=marker, install_root=install) is None
+    assert not marker.exists(), "every identity is provably dead: the marker is stale on its own"
+
+    notice = update_lock.pop_reclaim_notice()
+    assert notice is not None, "the reclaim says what it did"
+    assert f"pid {DEAD_PID}" in notice and f"pid {DEAD_PID - 1}" in notice, notice
+    for name in ("hermes-update.lock", "hermes-commit-graph.lock", "hermes-pack-tidy.lock"):
+        assert name in notice, f"{name} was found and set aside, and the line must say so: {notice}"
+
+    # Set aside, never deleted: another process (or the user's own git) may still own them.
+    assert lock_file.exists() and (install / ".git" / "hermes-commit-graph.lock").exists()
+    assert (install / ".git" / "hermes-pack-tidy.lock").exists()
+
+
+@pytest.mark.platforms("posix")
+def test_a_dead_owner_keeps_its_claim_while_the_delegate_runs(marker, other_pid):
+    """The live half of the incident: the delegate still runs, so the update is NOT over."""
+    marker.write_text(f"{DEAD_PID}\n{int(time.time())}\nct:1.000\ndelegate:{other_pid} "
+                      f"ct:{process_create_time(other_pid):.3f}\n", encoding="utf-8", newline="")
+
+    world = update_lock._World(pid=os.getpid(), ct=process_create_time(), now=time.time(),
+                               alive=lambda pid: pid == other_pid,
+                               ct_of=lambda pid: process_create_time(other_pid))
+    assert update_lock._parse_marker(marker.read_bytes()).dead_identities(world) == (), \
+        "a live delegate is not a dead identity"
+
+    holder = read_live_update(path=marker)
+    assert holder is not None and holder.pid == other_pid
+    assert marker.exists(), "a running delegate's claim is never reclaimed"
+
+    lock = UpdateLock(path=marker)
+    assert lock.acquire() is False
+    assert lock.holder is not None and lock.holder.pid == other_pid
+
+
+def test_an_empty_marker_inside_the_grace_window_is_not_reclaimed(marker):
+    """Contract A3 still bounds the reclaim: an empty marker just written is a claim in flight."""
+    assert update_lock.EMPTY_MARKER_GRACE_SECONDS > 0
+    marker.write_bytes(b"")
+
+    holder = read_live_update(path=marker)
+    assert holder is not None and holder.pid == 0
+    assert marker.exists(), "a writer between create and write is not a dead updater"
+
+    old = time.time() - update_lock.EMPTY_MARKER_GRACE_SECONDS - 1
+    os.utime(marker, (old, old))
+    assert read_live_update(path=marker) is None
+    assert not marker.exists(), "past the grace an empty marker is a dead claim like any other"
+
+
+@pytest.mark.platforms("posix")
+def test_the_preflight_reclaims_a_dead_marker_and_says_so(tmp_path, marker):
+    """The ordinary path beside `hermes update`: the `venv_sync` pre-flight's own lock call
+    (``checkout_first=False``, the shape that prints "a source update is unfinished") claims over
+    a dead marker instead of raising "an update is still running"."""
+    _take_reclaim_notice()
+    install = _checkout_with_stale_locks(tmp_path)
+    lock_file = checkout_lock_path(install)
+    lock_file.write_text(f"{DEAD_PID}\n{int(time.time())}\nct:1.000\n", encoding="utf-8")
+    lock_file.chmod(0o000)  # left by a `sudo hermes update`: this process may not even read it
+    marker.write_text(f"{DEAD_PID}\n{int(time.time())}\nct:1.000\ndelegate:{DEAD_PID - 1} ct:1.000\n",
+                      encoding="utf-8", newline="")
+
+    lock = UpdateLock(path=marker, install_root=install, checkout_first=False)
+    assert lock.acquire() is True, lock.holder
+    assert lock.acquired is True
+    assert int(marker.read_text(encoding="utf-8-sig").splitlines()[0]) == os.getpid(), \
+        "the pre-flight must reclaim the dead marker and publish its own, not refuse over it"
+
+    notice = update_lock.pop_reclaim_notice()
+    assert notice is not None and str(DEAD_PID) in notice
+    assert "hermes-commit-graph.lock" in notice, notice
+    lock.release()
+
+
+@pytest.mark.platforms("posix")
+def test_a_dead_marker_is_kept_while_a_child_of_its_update_holds_the_checkout(tmp_path, marker):
+    """R6, the invariant this reclaim must not break: a killed updater whose completion/build
+    child still runs holds the checkout through the inherited lock fd, and its marker is kept
+    (refused as ``held``) even though its own identities are provably dead."""
+    install = tmp_path / "checkout"
+    install.mkdir()
+    owner = UpdateLock(path=tmp_path / "owner-marker", install_root=install)
+    assert owner.acquire() is True
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"],
+                             pass_fds=checkout_lock_fds(install), stdin=subprocess.DEVNULL)
+    try:
+        owner.release()  # the owner exits; its child keeps the checkout locked
+        marker.write_text(f"{DEAD_PID}\n{int(time.time())}\nct:1.000\n", encoding="utf-8")
+
+        holder = read_live_update(path=marker, install_root=install)
+        assert holder is not None and holder.held is True, "a live holder is not a stale lock file"
+        assert marker.exists(), "the dead owner's marker is kept: the update is not over"
+
+        lock = UpdateLock(path=marker, install_root=install, checkout_first=False)
+        assert lock.acquire() is False and lock.holder is not None and lock.holder.held is True
+    finally:
+        child.kill()
+        child.wait()
+    assert update_in_progress(install) is False

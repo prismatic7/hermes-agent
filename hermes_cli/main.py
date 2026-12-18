@@ -2044,6 +2044,7 @@ def cmd_update(args):
         UPDATE_EXIT_CONCURRENT,
         UpdateLock,
         describe_holder,
+        pop_reclaim_notice,
     )
 
     _update_lock = UpdateLock(install_root=PROJECT_ROOT)
@@ -2053,6 +2054,12 @@ def cmd_update(args):
         from hermes_cli.update_cmd_common import _record_stop
         _record_stop("lock_held", without_receipt="refused")  # no receipt: latest.json is the holder's
         sys.exit(UPDATE_EXIT_CONCURRENT)
+
+    # A dead update's claim was reclaimed rather than refused: say who died and which lock files
+    # were left alone (they are never deleted here), so the operator knows what was found.
+    _reclaimed = pop_reclaim_notice()
+    if _reclaimed:
+        print(_reclaimed, flush=True)
 
     from hermes_cli.update_cmd import _cmd_update_impl
     from pm import InstallError
