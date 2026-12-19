@@ -111,19 +111,19 @@ _ACTIVE_POLICY: ContextVar = ContextVar('local_session_policy', default=None)
 _TURN_PROFILE: ContextVar = ContextVar('follow_profile_read', default=None)  # (policy, live) for a turn
 # Creation label -> agent surface. ``tool`` (third-party integrations, ``hermes chat --source tool``) and
 # ``oneshot`` (finite ``chat -q`` / ``-z`` runs) run as the CLI but keep their own stored label, so human
-# pickers hide them (INTERNAL_LISTING_SOURCES). ``kanban`` is the same shape: a CLI child launched inside a
-# kanban worker inherits HERMES_SESSION_SOURCE=kanban (agent/session_source.py keeps automation labels on
-# purpose), so the canonical create contract admits it as a cli-surface session — without it every nested
-# ``hermes chat -q`` dies at session.create with 4001 invalid_params fields:[source].
-SURFACES = {'cli': 'cli', 'tui': 'tui', 'gui': 'desktop', 'acp': 'acp', 'tool': 'cli', 'oneshot': 'cli',
-            'kanban': 'cli'}
-# ``tool``, ``oneshot`` and ``kanban`` stay stored under their own labels so pickers can hide them.
+# pickers hide them (INTERNAL_LISTING_SOURCES).
+SURFACES = {'cli': 'cli', 'tui': 'tui', 'gui': 'desktop', 'acp': 'acp', 'tool': 'cli', 'oneshot': 'cli'}
+# Other names wire clients send on ``session.create`` for the ``gui`` surface: ``desktop`` is its platform
+# name (SURFACE_GROUPS) and ``webui`` the dashboard chat's label that shipped mobile clients send (#143653).
+# Both are created as ``gui``, so they grant nothing ``gui`` does not; any other label is still refused.
+CREATE_SOURCE_ALIASES = {'desktop': 'gui', 'webui': 'gui'}
+# ``tool`` and ``oneshot`` stay stored under their own labels so pickers can hide them.
 # Creation labels of the owner's own chats: the only LOCAL routes that carry OpenAI Daybreak (agent.daybreak),
 # the approved account's own access (no third-party or downstream use). Not ``tool`` (third-party
 # integrations), ``acp`` (editor clients), or the ``bot_room`` / ``a2a`` policies hosted rooms and peers stage.
 DAYBREAK_LABELS = frozenset({'cli', 'tui', 'gui', 'oneshot'})
 # Every other creation label is rewritten to ``source='local'`` on peer refresh.
-_KEEP_STORED_LABEL = frozenset({'tool', 'oneshot', 'kanban'})
+_KEEP_STORED_LABEL = frozenset({'tool', 'oneshot'})
 STORED_AS_LOCAL = frozenset(SURFACES) - _KEEP_STORED_LABEL
 # Routing labels and the accounting placeholder: never a creating surface.
 _NOT_A_SURFACE = frozenset({None, '', 'local', 'unknown'})
@@ -134,7 +134,7 @@ def created_surface(label):
 
     ``local`` and ``unknown`` are not surfaces. A label stored as ``local`` maps
     through ``SURFACES`` (``gui`` is ``desktop``). Any other label, including
-    ``tool``, ``oneshot`` and ``kanban``, is kept as itself: created_source is provenance.
+    ``tool`` and ``oneshot``, is kept as itself: created_source is provenance.
     """
     if label in _NOT_A_SURFACE:
         return None
@@ -142,7 +142,7 @@ def created_surface(label):
 
 
 # Policy label and agent surface for one conversation, keyed by either name: ``--source gui``
-# and ``--source desktop`` are the same rows. ``tool``, ``oneshot`` and ``kanban`` are not aliases of
+# and ``--source desktop`` are the same rows. ``tool`` and ``oneshot`` are not aliases of
 # ``cli`` here: they keep their own stored label.
 SURFACE_GROUPS = {name: group for group in (frozenset({label, SURFACES[label]}) for label in STORED_AS_LOCAL)
                   for name in group}
