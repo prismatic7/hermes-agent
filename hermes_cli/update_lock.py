@@ -637,6 +637,26 @@ class _Marker:
             return self.pid
         return self.delegate_pid if self.delegate_live(world) else None
 
+    def dead_identities(self, world: _World | None = None) -> tuple[int, ...]:
+        """The recorded pids this marker names that are DEFINITIVELY dead, owner first.
+
+        ``()`` unless every recorded identity is provably gone: a v1 marker (no creation time) or
+        one whose creation time cannot be read is *unprovable*, not dead, and is left to the age
+        ceiling and the checkout lock exactly as before. Only a non-empty answer licenses
+        reclaiming a marker regardless of what lock files the checkout's git dir still holds.
+        """
+        if self.in_flight or self.started_at is None:
+            return ()
+        w = world or _real_world()
+        dead = []
+        for pid, ct in ((self.pid, self.create_time), (self.delegate_pid, self.delegate_create_time)):
+            if pid is None:
+                continue
+            if _incarnation(pid, ct, w) is not False:
+                return ()  # alive, or alive-but-unprovable: not ours to judge dead
+            dead.append(pid)
+        return tuple(dead)
+
     def canonical(self, pid: int, ct_text: str | None) -> bytes:
         """A rewritten claim (A7 rule 5): ``pid`` owns it from ``started_at`` on; run lines kept."""
         body = f"{pid}\n{self.started_at}\n" + (f"ct:{ct_text}\n" if ct_text else "")
@@ -953,7 +973,16 @@ def read_live_update(*, path: Path | None = None, install_root: Path | str | Non
 
 def _reclaim_dead(path: Path, install_root: Path | str | None = None) -> str:
     """Remove a dead marker under the mutex: ``reclaimed`` | ``held`` (dead, but the checkout lock
-    is held, so it is kept) | ``live`` (a claim appeared) | ``absent`` | ``busy``."""
+    is held, so it is kept) | ``live`` (a claim appeared) | ``absent`` | ``busy``.
+
+    A marker whose every recorded identity is provably dead is reclaimed on the strength of that
+    judgement alone: a lock *file* left in the git dir — the checkout lock nobody holds, a
+    maintenance slot file (``hermes-commit-graph.lock`` / ``hermes-pack-tidy.lock``, which are
+    never unlinked), git's own abandoned ``index.lock`` — is evidence of nothing on its own, so it
+    is recorded and set aside, never deleted, and never allowed to pin the gate. Only a checkout
+    lock a LIVE process holds (a killed updater's completion/build child, R6) still keeps the
+    marker, and nothing that lock file says is ever acted on.
+    """
     try:
         with marker_mutex(path):
             current = _read_marker(path)
@@ -961,7 +990,18 @@ def _reclaim_dead(path: Path, install_root: Path | str | None = None) -> str:
                 return "absent"
             if current.live_pid() is not None:
                 return "live"
+            dead = current.dead_identities()
+            if dead:
+                if _checkout_held_by_a_live_process(install_root):
+                    return "held"
+                ignored = _lock_files_set_aside(install_root)
+                with suppress(FileNotFoundError):
+                    path.unlink()
+                _note_reclaim(current, dead, ignored)
+                return "reclaimed"
             if checkout_lock_held(install_root):
+                # Not provably dead (a v1 pid, an unreadable creation time): the lock file is the
+                # only evidence left, so it still holds — fail closed, as before.
                 return "held"
             with suppress(FileNotFoundError):
                 path.unlink()
@@ -969,6 +1009,66 @@ def _reclaim_dead(path: Path, install_root: Path | str | None = None) -> str:
     except OSError as exc:  # MarkerBusy included: someone else is deciding right now
         logger.debug("Left update marker %s for its current mutator: %s", path, exc)
         return "busy"
+
+
+# Lock files Hermes and git keep in a checkout's git dir. Their existence outlives their writer by
+# design (a maintenance slot file is never unlinked; a killed git strands index.lock), so a file
+# found here is recorded and left alone — it is never deleted here, and never read as a holder.
+GIT_LOCK_FILE_NAMES = (
+    GIT_CHECKOUT_LOCK_NAME,
+    "hermes-commit-graph.lock",
+    "hermes-pack-tidy.lock",
+    "index.lock",
+    "shallow.lock",
+    "HEAD.lock",
+    "packed-refs.lock",
+)
+
+
+def _lock_files_set_aside(install_root: Path | str | None = None) -> list[Path]:
+    """Lock files present in the checkout's git dir, judged and left in place (read-only, never
+    deleted): a ZIP install has none of git's, only the checkout lock beside the install root."""
+    root = Path(install_root or _default_install_root())
+    common = _git_common_dir(root)
+    directory, names = (root, (CHECKOUT_LOCK_NAME,)) if common is None else (common, GIT_LOCK_FILE_NAMES)
+    found: list[Path] = []
+    for name in names:
+        candidate = directory / name
+        with suppress(OSError):
+            if candidate.exists():
+                found.append(candidate)
+    if common is not None:
+        with suppress(OSError):
+            found += sorted((directory / "refs").rglob("*.lock"))
+    return found
+
+
+_LAST_RECLAIM: str | None = None
+
+
+def pop_reclaim_notice() -> str | None:
+    """The one line describing the last dead marker this process reclaimed, or ``None``.
+
+    Recorded inside :func:`_reclaim_dead` and taken by the ordinary-path surfaces that print it
+    (``hermes update``'s lock, the ``venv_sync`` pre-flight). Callers that only gate a launch
+    (the gateway's polls) never print, so they simply never take it.
+    """
+    global _LAST_RECLAIM
+    notice, _LAST_RECLAIM = _LAST_RECLAIM, None
+    return notice
+
+
+def _note_reclaim(marker: _Marker, dead: tuple[int, ...], ignored: list[Path]) -> None:
+    """Log and record the one line a reclaim prints: the dead pids, and the lock files ignored."""
+    global _LAST_RECLAIM
+    pids = " and ".join(f"pid {pid}" for pid in dead)
+    set_aside = ", ".join(str(path) for path in ignored)
+    notice = f"♻ Reclaimed the update lock left behind by an update that exited ({pids})"
+    notice += (f"; left these lock files alone, nothing holds them: {set_aside}" if set_aside
+               else "; no lock files were left behind")
+    _LAST_RECLAIM = notice
+    logger.info("Reclaimed dead update marker %s (%s); set aside: %s", marker.raw[:64], pids,
+                set_aside or "no lock files")
 
 
 def legacy_profile_claims(root: Path | None = None) -> list[UpdateHolder]:
@@ -1484,6 +1584,34 @@ def checkout_lock_held(install_root: Path | str | None = None) -> bool:
         os.close(fd)
 
 
+def _checkout_held_by_a_live_process(install_root: Path | str | None = None) -> bool:
+    """Whether a live process holds the checkout kernel lock right now — proof, not a file.
+
+    :func:`checkout_lock_held` is the LAUNCH gate and fails closed: a lock file that exists but
+    cannot be opened answers held, so no reader admits a launch the other owners would park.
+    Deciding whether a marker already proven dead may be reclaimed is a different question: a lock
+    file nobody holds, or one this process may not even read, is not a holder, and treating it as
+    one pinned a killed update's marker until someone deleted the file by hand. Here only a failed
+    exclusive take — a real holder — answers True. A killed updater's completion or build child
+    still holding the inherited fd is exactly that, so R6 is preserved.
+    """
+    if holds_checkout_lock(install_root):
+        return True
+    path = checkout_lock_path(install_root)
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return False  # unreadable: nothing proves a holder; the marker's own deadness decides
+    try:
+        return not _try_shared_lock(fd)
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
 # --- the lock object ---------------------------------------------------------------------
 
 
@@ -1624,7 +1752,10 @@ class UpdateLock:
                         continue  # vanished between publish and read: retry
                     if _live_partners(existing):
                         return self._adopt_or_refuse(existing)
-                    if self._checkout_held_elsewhere():
+                    # A provably dead claim is judged on that alone (R6 still applies: a live
+                    # holder keeps it); anything merely unprovable keeps the fail-closed probe.
+                    dead = existing.dead_identities()
+                    if self._checkout_held_elsewhere(require_live_holder=bool(dead)):
                         # R6: the marker's owner is dead but a process it started (completion,
                         # build, git) still holds the checkout. The update is not over: keep
                         # its marker and refuse as ``held``.
@@ -1633,8 +1764,11 @@ class UpdateLock:
                             age_seconds=max(existing.age(), 0.0) if existing.started_at is not None else 0.0)
                         return False
                     # Dead or malformed, judged under the mutex: reclaim and claim in one hold.
+                    ignored = _lock_files_set_aside(self.install_root) if dead else []
                     with suppress(FileNotFoundError):
                         self.path.unlink()
+                    if dead:
+                        _note_reclaim(existing, dead, ignored)
                     if _publish_exclusive(self.path, body):
                         self.acquired = True
                         return True
@@ -1648,16 +1782,23 @@ class UpdateLock:
             or UpdateHolder(pid=0, age_seconds=0.0)
         return False
 
-    def _checkout_held_elsewhere(self) -> bool:
+    def _checkout_held_elsewhere(self, *, require_live_holder: bool = False) -> bool:
         """The checkout lock is held, and not by this process's own update tree (our hold, or
-        a lock fd inherited from the update that spawned us — that tree may reclaim)."""
+        a lock fd inherited from the update that spawned us — that tree may reclaim).
+
+        ``require_live_holder`` asks the reclaim question of a claim already proven dead: only a
+        lock a live process holds counts, never a leftover lock file nobody holds
+        (:func:`_checkout_held_by_a_live_process`).
+        """
         if self._checkout:
             return False
         path = checkout_lock_path(self.install_root)
         if _HELD is not None and _HELD["path"] == str(path):
             return False
+        held = _checkout_held_by_a_live_process(self.install_root) if require_live_holder \
+            else checkout_lock_held(self.install_root)
         # Only when held: a free lock is not taken by the inherited-fd lookup below.
-        return checkout_lock_held(self.install_root) and _inherited_lock_fd(path) is None
+        return held and _inherited_lock_fd(path) is None
 
     @staticmethod
     def _is_partner(pid: int) -> bool:
