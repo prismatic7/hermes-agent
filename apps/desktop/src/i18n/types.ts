@@ -3115,8 +3115,6 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       statusNeedsInput: string
       statusDelegatingSimple: (count: number) => string
       statusDelegatingAdvanced: (count: number) => string
-      statusBackgroundSimple: string
-      statusBackgroundAdvanced: string
       popoverWorkingSimple: (count: number) => string
       popoverWorkingAdvanced: (count: number) => string
       popoverDelegatingSimple: (count: number) => string
@@ -3396,6 +3394,7 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       noCriteria: string
       goalDetailsTitle: string
       objectiveLabel: string
+      goalChangedReopen: string
       contractOutcome: string
       contractVerification: string
       contractConstraints: string
@@ -4697,6 +4696,7 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
     readOnlyTranscriptSendBlocked: string
     machineUnreachable: (machine: string) => string
     chatUpdatesPaused: string
+    chatReconnecting: string
     sessionReconnectFailed: string
     resumeStrandedTitle: string
     resumeStrandedBody: string
