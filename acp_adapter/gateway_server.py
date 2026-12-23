@@ -1171,7 +1171,9 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
         outcome, so poll it as the fallback while the stream has the first chance."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
-        delay = 0.1
+        # The stream normally carries the outcome, and a cancel fallback reads receipts itself:
+        # an eager poll races that handshake, so give the turn time to settle before polling here.
+        delay = 10.0
         while loop.time() < deadline:
             await asyncio.sleep(delay)
             delay = min(delay * 1.3, 1.5)
