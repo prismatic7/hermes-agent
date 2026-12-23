@@ -495,6 +495,7 @@ export const frOverrides = {
       methodNotAllowed:
         'Le backend du desktop a rejeté cette requête (405 Method Not Allowed). Essayez de redémarrer Hermes Desktop.',
       microphonePermission: "L'autorisation du microphone a été refusée.",
+      tooLarge: "Le message d'erreur était trop volumineux pour être affiché.",
       errorPage: (status: null | number) =>
         status === null
           ? 'Le serveur a renvoyé une erreur. Réessayez.'
@@ -586,6 +587,10 @@ export const frOverrides = {
       accessReadWriteBody: folder => `Lecture et écriture : ${folder}`,
       networkTitle: 'Accès au site requis',
       networkTitleNamed: session => `Accès au site requis — ${session}`,
+      scheduleTitle: 'Hermes veut planifier une tâche',
+      scheduleTitleNamed: session => `Hermes veut planifier une tâche — ${session}`,
+      scheduleEditTitle: 'Hermes veut modifier une tâche planifiée',
+      scheduleEditTitleNamed: session => `Hermes veut modifier une tâche planifiée — ${session}`,
       allowAction: 'Autoriser',
       denyAction: 'Refuser',
       inputTitle: 'Saisie requise',
@@ -4321,6 +4326,8 @@ export const frOverrides = {
     attach: 'Attacher',
     queued: count => `${count} en file d'attente`,
     queuedPaused: count => `${count} en file d'attente — en pause`,
+    queuedAutomatic: count => `${count} automatique${count === 1 ? '' : 's'}`,
+    queueAutomaticNote: 'Automatique, ne vient pas de vous',
     attachmentOnly: 'Tour avec seulement des pièces jointes',
     emptyTurn: 'Tour vide',
     hiddenQueued: 'Note de configuration',
@@ -4350,6 +4357,16 @@ export const frOverrides = {
     workerReadFailed: 'Impossible de lire la progression enregistrée.',
     restoreImageDraft: "Restaurer le brouillon d'image",
     queueCancelFailed: "Impossible de retirer le tour en file d'attente",
+    steerAnsweredTitle: 'La correction a atteint l\'agent',
+    steerAnsweredBody: 'La connexion a été coupée, mais Hermes indique que l\'agent a reçu votre correction et a répondu ensuite avant la fin du tour. Elle n\'a pas été renvoyée — vérifiez dans la réponse si elle a eu un effet.',
+    steerUnansweredTitle: 'Correction envoyée, sans réponse',
+    steerUnansweredBody: 'Votre correction a été envoyée, mais le tour s\'est terminé avant que l\'agent n\'y réponde. Elle n\'a pas été renvoyée — vérifiez si elle a eu un effet avant de la répéter.',
+    steerUnknownTitle: 'Correction non confirmée',
+    steerUnknownBody: 'La connexion a été coupée avant que Hermes ne confirme votre correction, et sa livraison ne peut pas être vérifiée. Elle n\'a pas été renvoyée — consultez la conversation avant de la répéter.',
+    steerRanSeparatelyTitle: 'Envoyé comme message distinct',
+    steerRanSeparatelyBody: 'La connexion a été coupée avant que Hermes n\'oriente votre correction dans le tour en cours : la file l\'a donc exécutée comme un tour distinct. Elle a été livrée et n\'est pas renvoyée — sa réponse est dans la conversation.',
+    steerRanSeparatelyFailedTitle: 'Envoyé comme message distinct, en échec',
+    steerRanSeparatelyFailedBody: 'La connexion a été coupée avant que Hermes n\'oriente votre correction dans le tour en cours : la file l\'a donc exécutée comme un tour distinct, qui s\'est terminé par une erreur. Elle a été livrée et n\'est pas renvoyée — consultez l\'erreur dans la conversation.',
     queueLostDiscard: 'Ignorer',
     queueLostDiscardTip:
       "La passerelle a redémarré en plein tour et ne peut pas le terminer. Ignorez-le pour que les tours en file d'attente derrière lui s'exécutent.",
@@ -4763,6 +4780,11 @@ export const frOverrides = {
     viewDocs: "Voir la documentation d'installation",
     installTo: 'Sera installé dans',
     retryAfterRun: "Je l'ai exécuté — réessayer",
+    chooseCloudAgents: 'Choisissez les agents à connecter. Le premier sélectionné s’ouvrira maintenant.',
+    runLocally: 'Exécuter Hermes en local',
+    fullDesktopDownload: 'Ouvrir la page de téléchargement de l’application de bureau complète.',
+    remoteAccessOff: 'Par défaut, les agents distants n’ont pas accès à cet ordinateur.',
+    changeCloudAccount: 'Utiliser un autre compte ou une autre équipe',
     setupChoiceTitle: 'Configurer Hermes Desktop',
     setupChoiceDesc:
       'Connectez cette application à un gateway Hermes que vous exécutez déjà, ou installez Hermes localement sur cet ordinateur.',
@@ -5780,6 +5802,10 @@ export const frOverrides = {
       statusDone: 'Terminé',
       resultUnavailable: 'Résultat indisponible',
       resultInterrupted: 'Interrompu',
+      connectorOutcome: {
+        unknown: 'Résultat inconnu',
+        unknownDetail: 'Aucune réponse n’est revenue : l’action a peut-être déjà eu lieu dans l’app. Si elle y modifie quelque chose, vérifiez avant de réessayer.'
+      },
       memoryWriteNoted: 'Écriture en mémoire enregistrée',
       previewSummary: size => `Aperçu (${size} au total)`,
       previewSummaryUnknown: 'Aperçu affiché',
@@ -5811,6 +5837,28 @@ export const frOverrides = {
         prefixedDone: (prefix, action) => `${prefix} ${action}`,
         runningPrefixedTool: (prefix, action) => `${prefix.toLowerCase()} ${action.toLowerCase()} en cours`,
         runningTool: action => `${action.toLowerCase()} en cours`
+      },
+      cronRow: {
+        savedNotScheduled: 'Enregistrement effectué, mais planification impossible',
+        running: 'Planification d’une tâche',
+        leftOut: name => `« ${name} » écartée`,
+        leftOutUnnamed: 'Tâche écartée',
+        proposed: name => `« ${name} » proposée`,
+        proposedUnnamed: 'Tâche proposée',
+        done: {
+          create: name => `« ${name} » planifiée`,
+          update: name => `« ${name} » modifiée`,
+          remove: name => `« ${name} » supprimée`,
+          pause: name => `« ${name} » en pause`,
+          resume: name => `« ${name} » reprise`
+        },
+        unnamed: {
+          create: 'Tâche planifiée',
+          update: 'Tâche modifiée',
+          remove: 'Tâche supprimée',
+          pause: 'Tâche mise en pause',
+          resume: 'Tâche reprise'
+        }
       },
       titles: {
         browser_click: {
