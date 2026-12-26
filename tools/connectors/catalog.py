@@ -28,6 +28,8 @@ from hermes_constants import get_hermes_home, profile_name_for_home
 from tools.connectors.contract import Actor, SettleReason, TargetState
 from tools.connectors.mcp import _fail, _move
 from tools.connectors.operation import ConnectionOperation, IllegalTransition, Target
+from tools.skill_revocation import (SkillRevoked, installed_notice, match_installed, refresh, refuse_install,
+                                    revocations)
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +109,7 @@ class HostInstaller:
             is_short_name, short_name_refusal, unsearched_short_name_refusal,
         )
 
+        refuse_install(identifier)  # before an excluded registry's "not found"
         by_name = is_short_name(identifier)
         refused = ""
         with skills_hub_http_session():
@@ -114,6 +117,8 @@ class HostInstaller:
             for source in sources:
                 try:
                     meta = source.inspect(identifier)
+                except SkillRevoked:
+                    raise  # the row shows the reason, not "not found"
                 except Exception:
                     continue
                 if meta is not None:
@@ -148,6 +153,10 @@ class HostInstaller:
             return installed_entry(HubLockFile().by_identifier(), identifier, source)
 
         before = entry()
+        if before is not None:
+            refresh()  # "already installed" would skip do_install, which refreshes
+        if before is not None and (listed := match_installed(before, revocations())):
+            raise RuntimeError(installed_notice(str(before["name"]), listed))  # it may have run: warn
         if before is not None and not force:
             return {"name": str(before["name"]), "already_installed": True, **_upstream_of(before)}
 

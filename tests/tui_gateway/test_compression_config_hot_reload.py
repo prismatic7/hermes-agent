@@ -360,7 +360,7 @@ def test_removing_enabled_restores_true(monkeypatch):
 
 
 def test_removing_codex_native_compaction_restores_route_default(monkeypatch):
-    from agent.native_compaction import native_compaction_context_management
+    from agent.compaction.native_compaction import native_compaction_context_management
 
     session, _ = _neutral_session()
     agent = session["agent"]
@@ -377,7 +377,7 @@ def test_removing_codex_native_compaction_restores_route_default(monkeypatch):
 
 @pytest.mark.parametrize("compression", [{}, {"codex_responses_compact_threshold": None}])
 def test_removing_codex_native_threshold_follows_local_trigger(monkeypatch, caplog, compression):
-    from agent.native_compaction import native_compaction_context_management
+    from agent.compaction.native_compaction import native_compaction_context_management
 
     session, _ = _neutral_session()
     agent = session["agent"]
@@ -410,7 +410,7 @@ def test_apply_live_compression_config_is_self_contained():
     )
     _apply_live_compression_config(agent, {"compression": {"enabled": True}})
     assert agent.compression_enabled is True
-    from agent.native_compaction import native_compaction_context_management
+    from agent.compaction.native_compaction import native_compaction_context_management
     assert native_compaction_context_management(agent, is_codex_backend=False) is None
 
 

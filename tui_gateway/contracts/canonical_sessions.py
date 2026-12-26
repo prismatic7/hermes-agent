@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import Field, RootModel
 
 from .base import JsonValue, Params, Result
-from .common import ApprovalJob, CanonicalClientIdentity, ProfileParams, TranscriptMessage, VoiceAside
+from .common import ApprovalFileDiff, ApprovalJob, CanonicalClientIdentity, ProfileParams, TranscriptMessage, VoiceAside
 from .connectors_operation import ConnectionRequestPayload
 from .sessions import OpenRequestEntry, TodoState
 from .canonical import (AdmissionStatus, CanonicalClientLabel, CanonicalSessionRef, PromptResponseResult,
@@ -133,6 +133,8 @@ class CanonicalPendingPrompt(Result):
     description: str | None = None
     # Which approval card (``ApprovalKind``); absent = command. Not ``kind``: that names the prompt type.
     approval_kind: Literal['command', 'access', 'network', 'schedule', 'schedule_edit'] | None = None
+    # A job Hermes suggested: typing a message instead of answering dismisses the card. Absent = required.
+    optional: bool | None = None
     edit: dict[str, JsonValue] | None = None
     # A batched schedule card's jobs ({index, name, summary}); ``include`` on the answer names those kept.
     jobs: list[ApprovalJob] | None = None
@@ -154,6 +156,8 @@ class CanonicalPendingPrompt(Result):
     # A connector approval's effect summary (tools/connectors/effects.py::redact_effect), so a resumed
     # viewer redraws the same card. Absent for every other prompt and from an owner that predates it.
     effect: dict[str, JsonValue] | None = None
+    # A file write's change. Absent for every other prompt and from an owner that predates it.
+    file_diff: ApprovalFileDiff | None = None
 
 
 class CanonicalSnapshotInfo(SessionInventoryFields):
@@ -385,6 +389,8 @@ class CanonicalCorrectionAck(Result):
     # Only on a 'rejected' no agent ever saw (none was live): safe to admit as the next prompt. A plain
     # 'rejected' may follow delivery (a Codex steer whose ACK timed out), so clients never re-send it.
     delivered: Literal[False] | None = None
+    # Accepted: the id the stored row carries (``display_metadata.submission_id``).
+    submission_id: str | None = None
 
 
 class CanonicalCorrectionResult(RootModel):
