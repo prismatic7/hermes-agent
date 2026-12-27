@@ -2,6 +2,7 @@
 import asyncio
 import contextlib
 from contextvars import copy_context
+import importlib
 import logging
 import re
 from dataclasses import asdict
@@ -261,6 +262,26 @@ def _warm_if_idle(authority, session_id):
             None, copy_context().run, _warm_turn_modules, lambda: _stopping(runner) or not live.subscribers, skills)
     except Exception:
         logger.debug("First-turn preparation skipped", exc_info=True)
+
+
+# What ``AuthorityConnection.handlers`` imports (``gateway.session_<name>``).
+_HANDLER_MODULES = (
+    'busy_controls', 'queued_controls', 'config', 'tui_config', 'ancillary', 'shell', 'tui_ops', 'tui_side',
+    'hello', 'llm_oneshot', 'teammate_waits', 'images', 'complete_path', 'prune', 'prompt_history', 'usage',
+    'active_list', 'viewer_automation', 'reactions', 'clarify_lock', 'connections', 'handoff', 'control_actions',
+    'onboarding', 'stored_reads', 'inbox', 'worktrees', 'setup', 'detached_workers',
+)
+
+
+def preload_handler_modules() -> None:
+    """Import, on a worker thread, what the first request of a socket needs: ``handlers`` imports it all while it
+    answers on the loop, about 150 ms in which no other chat or window moves. One that fails here is imported
+    again by that request, which reports it."""
+    for name in _HANDLER_MODULES:
+        try:
+            importlib.import_module(f'gateway.session_{name}')
+        except Exception:  # health: allow BLE001 -- the request that needs it imports it again and answers the error
+            logger.debug('handler module session_%s did not preload', name, exc_info=True)
 
 
 class AuthorityConnection:
@@ -887,7 +908,7 @@ class AuthorityConnection:
         return {'sessions': await asyncio.to_thread(live_picker_page, self.authority, sessions, limit, workspace, picker),
                 'scope': 'live'}
 
-    async def _resume_local_info(self, ref, live, opening, *, live_reconnect: bool):
+    async def _resume_local_info(self, ref, live, opening, *, live_reconnect: bool, inventory_may_follow: bool):
         if live.source is None:  # a history mount runs nothing
             return {'desktop_protocol': CANONICAL_GATEWAY_PROTOCOL}
         if live.source.platform != Platform.LOCAL:
@@ -906,7 +927,8 @@ class AuthorityConnection:
         if opening is not None:
             opening.fire(policy, live.route)
         from gateway.session_local_inventory import snapshot_info
-        return await snapshot_info(self.authority, ref, live_reconnect=live_reconnect, resume=True)
+        return await snapshot_info(self.authority, ref, live_reconnect=live_reconnect, resume=True,
+                                   inventory_may_follow=inventory_may_follow)
 
     @answers_client
     async def resume(self, ref, params):
@@ -999,7 +1021,10 @@ class AuthorityConnection:
             # Only local routes have a frozen local launch policy to project; with it, main's banner and
             # status-bar inventory (tools, skills, MCP, version, branch) for that policy.
             live = self.authority.sessions[snapshot.handle.ref.session_id]
-            info = await self._resume_local_info(snapshot.handle.ref, live, opening, live_reconnect=live_reconnect)
+            # A client that pages the transcript itself paints no banner from this reply (the classic CLI and
+            # the TUI do, and they never omit).
+            info = await self._resume_local_info(snapshot.handle.ref, live, opening, live_reconnect=live_reconnect,
+                                                 inventory_may_follow=omit)
         finally:
             if opening is not None:  # not fired (a refusal, a messaging lane, a history mount): nothing waits
                 opening.release()
@@ -1206,7 +1231,7 @@ class AuthorityConnection:
         if ref.session_id not in self.subscriptions:
             raise AuthorityRefusal('permission_denied', **SUBSCRIPTION_REQUIRED)
         forbidden = set(params) - {'session_id', 'text', 'submission_id', 'input_id', 'queued', 'attachments', 'finite', 'unattended',
-                                   'hermes_launched', 'surface', 'voice_context', 'interrupted', 'voice_turn', 'voice_aside',
+                                   'hermes_launched', 'surface', 'voice_context', 'interrupted', 'voice_turn', 'voice_aside', 'hud_origin',
                                    'display_kind', 'title_preview', 'reply_to',
                                    'turn_author', 'api_text', 'goal_resume', 'model_override', 'clarify_batch', 'observe_computer'}
         if forbidden or (params.get('observe_computer') and not self.native_owner):
@@ -1365,8 +1390,9 @@ class AuthorityConnection:
             result['hold_stored'] = False
         # A person can also stop without parking anything (explicit false). Send now, rewind and
         # other internal interrupts omit the flag. Idle replays can still match the last generation.
-        if (isinstance(params.get('hold_queue'), bool) and handle.execution_state == 'running'
-                and handle.execution_generation == generation):
+        if isinstance(params.get('hold_queue'), bool) and (
+                (handle.execution_state == 'running' and handle.execution_generation == generation)
+                or self.authority.sessions[ref.session_id].returned_generation == generation is not None):
             from gateway.session_control_actions import pause_interrupted_goal
             await pause_interrupted_goal(self.authority, ref, interrupted_at)
         return result
