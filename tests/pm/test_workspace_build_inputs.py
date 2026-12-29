@@ -289,7 +289,10 @@ def _git_member(root: Path) -> Path:
     """A member checkout whose plugin keeps its runtime state inside its own directory."""
     member = root / "curator"
     (member / "pkg").mkdir(parents=True)
-    (member / "pyproject.toml").write_text('[project]\nname="curator"\nversion="1"\n', encoding="utf-8")
+    # package = true keeps this a buildable member: a metadata-only (virtual) member is
+    # hashed from its declared metadata alone and never walks its tree.
+    (member / "pyproject.toml").write_text(
+        '[project]\nname="curator"\nversion="1"\n[tool.uv]\npackage = true\n', encoding="utf-8")
     (member / ".gitignore").write_text("data/\n*.sqlite\n", encoding="utf-8")
     (member / "pkg" / "__init__.py").write_text("VALUE = 1\n", encoding="utf-8")
     (member / "README.md").write_text("readme\n", encoding="utf-8")
@@ -451,3 +454,11 @@ def test_each_packaging_file_is_part_of_the_environment_stamp(tmp_path, monkeypa
     with (root / name).open("a", encoding="utf-8") as handle:
         handle.write("# packaging edit\n")
     assert Venv(root).expected_stamp([], plugin_dirs=[]) != before
+
+
+def test_generated_build_lists_each_package_once_by_its_top_level_name():
+    """setuptools compares every listed package with every other, and an editable install maps only the top ones."""
+    find = {"where": ["."], "include": ["agent", "agent.*", "tools", "tools.*", "vendored.*"]}
+    built = workspace._editable_build_document({"tool": {"setuptools": {"packages": {"find": find}}}})
+    assert built["tool"]["setuptools"]["packages"]["find"] == {
+        "where": ["."], "include": ["agent", "tools", "vendored.*"]}

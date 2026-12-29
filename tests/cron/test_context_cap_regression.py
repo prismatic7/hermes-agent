@@ -5,8 +5,9 @@ The 12,422,837-token entry in ``cron/usage_audit.jsonl`` (job ``1dce30ef50f6``,
 calls (``result['prompt_tokens'] == agent.session_prompt_tokens``, accumulated
 per API call in ``agent/turn_usage.py``), NOT one prompt. The only cron context
 that can grow run-to-run — ``context_from`` continuity — is already clipped to
-``_MAX_CONTEXT_CHARS`` (8000) before injection. These tests lock that bound so
-a refactor cannot silently remove it.
+the tool-result budget (``DEFAULT_RESULT_SIZE_CHARS``, floored at
+``_MIN_CONTEXT_CHARS`` per source) before injection. These tests lock that bound
+so a refactor cannot silently remove it.
 
 P4 follow-up to t_9ebe3cd5 / ADR 0112.
 """
@@ -20,10 +21,14 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 import cron.jobs as jobs_mod
 from cron.scheduler_prompt import (
-    _MAX_CONTEXT_CHARS,
+    _MIN_CONTEXT_CHARS,
     _clip_to_context_budget,
     _inject_context_from,
 )
+from tools.results import DEFAULT_RESULT_SIZE_CHARS
+
+# A single context_from source gets one tool result's worth of characters.
+_LIMIT = max(_MIN_CONTEXT_CHARS, DEFAULT_RESULT_SIZE_CHARS)
 
 
 @pytest.fixture
@@ -54,9 +59,9 @@ def test_oversized_archive_is_clipped(cron_env):
 
     assert injected is True
     carried = prompt[: prompt.index("BASE")]
-    assert len(carried) <= _MAX_CONTEXT_CHARS + 500
+    assert len(carried) <= _LIMIT + 500
     assert "chars omitted" in carried
-    assert len(prompt) < 20_000
+    assert len(prompt) < _LIMIT + 5_000
 
 
 def test_small_archive_is_injected_unclipped(cron_env):
@@ -72,10 +77,11 @@ def test_small_archive_is_injected_unclipped(cron_env):
     assert "chars omitted" not in prompt
 
 
-def test_direct_clip_bounds_and_is_idempotent_below_cap():
+def test_direct_clip_bounds_and_is_idempotent_below_cap(cron_env):
     """_clip_to_context_budget leaves small text untouched and bounds big text."""
+    out = cron_env / "job.md"
     small = "hello world"
-    assert _clip_to_context_budget(small) == small
-    big = _clip_to_context_budget("Z" * (_MAX_CONTEXT_CHARS * 3))
-    assert len(big) <= _MAX_CONTEXT_CHARS + 100
+    assert _clip_to_context_budget(small, out, _MIN_CONTEXT_CHARS) == small
+    big = _clip_to_context_budget("Z" * (_MIN_CONTEXT_CHARS * 3), out, _MIN_CONTEXT_CHARS)
+    assert len(big) <= _MIN_CONTEXT_CHARS + 500
     assert "chars omitted" in big

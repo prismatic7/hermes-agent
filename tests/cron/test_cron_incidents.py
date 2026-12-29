@@ -233,6 +233,9 @@ def test_repeat_failure_alerts_once_then_reminds_after_cooldown(monkeypatch, tmp
     elapsed, and a green run re-arms the signature so the same error alerts again."""
     inc = _point_db(monkeypatch, tmp_path)
     deliveries = []
+    # The fleet default is failure_repeat_alert_hours=-1 (state-change-only, fork policy);
+    # this test pins the upstream cooldown reminder, so opt the cooldown back in.
+    monkeypatch.setattr(sched, "_failure_repeat_alert_hours", lambda: 6.0)
     # A real (non-local) lane: the ping leaves the process, so the incident is marked alerted.
     job = _job()
     with cron_jobs.use_cron_store(tmp_path):

@@ -811,14 +811,15 @@ def test_dependency_sync_failure_counts_as_a_tail_attempt(source_launch, tmp_pat
 
     record = _completion_attempts_path(root)
     assert record.is_file(), "a failed tail left no attempt record -- the cap cannot engage"
-    assert record.read_text(encoding="utf-8").strip() == "1"
+    # One attempt counted, against the tree's current input digest (upstream writes both lines).
+    assert record.read_text(encoding="utf-8").split()[:1] == ["1"]
     assert venv_sync.completion_pending_path(root).is_file(), "the obligation is still owed"
     assert _fact(root) == previous, "a failed sync must not move the recorded selection"
 
     # A second failure increments: the backoff window is now in force.
     with pytest.raises(Exception):
         venv_sync.prepare_launch(root, [])
-    assert record.read_text(encoding="utf-8").strip() == "2"
+    assert record.read_text(encoding="utf-8").split()[:1] == ["2"]
     may_retry, attempts, backoff = completion_retry_state(root)
     assert (may_retry, attempts) == (False, 2)
     assert backoff > 0, "two consecutive failures must back the tail off"

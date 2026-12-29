@@ -125,6 +125,7 @@ def _promotion_agent(reasoning: str):
     # EVERY response down the empty-response ladder and make the promotion assertions vacuous.
     agent._has_content_after_think_block.side_effect = lambda t: bool((t or "").strip())
     agent._strip_think_blocks.side_effect = lambda t: t or ""
+    agent._finite_completion_rounds = 0
     return agent
 
 
@@ -134,7 +135,8 @@ def _run_promotion(agent):
     ``turn_final_response`` imports ``recover_empty_response`` by name, so the ladder must be
     patched where it was bound, not on the importing module.
     """
-    assistant_message = SimpleNamespace(content="", tool_calls=[], reasoning=BLOB, reasoning_content=None)
+    assistant_message = SimpleNamespace(content="", tool_calls=[], reasoning=BLOB, reasoning_content=None,
+                                        reasoning_promotion_veto=False)
     sentinel = ter.EmptyResponseVerdict(
         action="break", result=None, final_response="(recovery ladder ran)",
         turn_exit_reason="x", active_system_prompt="sys", preflight_compression_blocked=False,
@@ -214,6 +216,7 @@ def _empty_agent(reasoning: str):
     # getattr() on a MagicMock auto-creates a Mock, which then fails `cost > 0`; the guard reads
     # this attr for the streak-cost status line.
     agent._empty_streak_cost_usd = None
+    agent._empty_streak_input_tokens = 0
     return agent
 
 
